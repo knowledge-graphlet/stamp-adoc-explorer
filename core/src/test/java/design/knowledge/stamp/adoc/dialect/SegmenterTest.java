@@ -60,6 +60,75 @@ class SegmenterTest {
         assertTrue(texts.contains("J. Doe answered."));
     }
 
+    /** The sentences of a text, each as written, whitespace normalized. */
+    private static List<String> split(String text) {
+        return Segmenter.sentences(text).stream().map(range -> Segmenter.normalize(text.substring(range[0], range[1]))).toList();
+    }
+
+    @Test
+    void anEndThatFormattingClosesIsAnEnd() {
+        // IKE-Network/ike-issues#1381: the period is inside the span, not in a text run
+        assertEquals(List.of("**No NP-hard satisfiability.**", "The determination is a value on a scale."),
+                split("**No NP-hard satisfiability.** The determination is a value on a scale."), "strong");
+        assertEquals(List.of("No NP-hard satisfiability.", "The determination is a value on a scale."),
+                split("No NP-hard satisfiability. The determination is a value on a scale."), "the same text unformatted");
+        assertEquals(List.of("*Lead.*", "Body follows."), split("*Lead.* Body follows."), "constrained strong");
+        assertEquals(List.of("_Lead._", "Body follows."), split("_Lead._ Body follows."), "emphasis");
+        assertEquals(List.of("__Why now?__", "Three forces converge."), split("__Why now?__ Three forces converge."), "a question");
+        assertEquals(List.of("**See _this._**", "Then that."), split("**See _this._** Then that."), "nested formatting");
+        assertEquals(List.of("**First. Second.**", "Third."), split("**First. Second.** Third."),
+                "an element is atomic: an end inside it, not at its end, is no end");
+        assertEquals(List.of("*Lead.* body continues."), split("*Lead.* body continues."), "a lowercase start is no boundary");
+    }
+
+    @Test
+    void aBoldLeadInListItemIsTwoSentences() {
+        List<String> texts = Segmenter.of(IkeDialectParser.parse(List.of(
+                ". **Topic purity.** The topic field names one topic.",
+                "* *Why us.* This team has the corpus."))).texts();
+        assertEquals(List.of("**Topic purity.**", "The topic field names one topic.", "*Why us.*", "This team has the corpus."), texts);
+    }
+
+    @Test
+    void anElementThatShowsNothingIsNoStartOfASentence() {
+        // IKE-Network/ike-issues#1381: the next sentence starts at the first character that shows
+        assertEquals(List.of("But rigor is not impractical.", "indexterm:[rigor, wrong layer] It is that rigor does not scale."),
+                split("But rigor is not impractical.\nindexterm:[rigor, wrong layer]\nIt is that rigor does not scale."),
+                "a hidden index term belongs to the sentence after it");
+        assertEquals(List.of("The lease is held.", "anchor:recall[] Recall is immediate."),
+                split("The lease is held. anchor:recall[] Recall is immediate."), "an anchor macro");
+        assertEquals(List.of("The lease is held. indexterm:[lease] then it waits."),
+                split("The lease is held. indexterm:[lease] then it waits."), "past the hidden term, a lowercase start is no boundary");
+    }
+
+    @Test
+    void anIndexTermAfterAPeriod() {
+        assertEquals(List.of("The lease is held.", "((Recall)) is immediate."),
+                split("The lease is held. ((Recall)) is immediate."), "a shown index term starts the next sentence");
+        assertEquals(List.of("The lease is held.", "(((recall, immediate))) Nothing waits."),
+                split("The lease is held. (((recall, immediate))) Nothing waits."), "a hidden one belongs to the next sentence");
+        assertEquals(List.of("**The lease is held.**", "((Recall)) is immediate."),
+                split("**The lease is held.** ((Recall)) is immediate."), "after formatting");
+    }
+
+    @Test
+    void aFootnoteAfterTheEndBelongsToTheSentenceItFollows() {
+        Segmentation segments = Segmenter.of(IkeDialectParser.parse(List.of(
+                "Leases are records.footnote:[Kept in the synced folder.] Records sync.")));
+        assertEquals(List.of("Leases are records.footnote:[Kept in the synced folder.]", "Kept in the synced folder.", "Records sync."),
+                segments.texts());
+    }
+
+    @Test
+    void abbreviationsStayNoBoundaryAtAnyDepth() {
+        assertEquals(List.of("Reverse must reconstruct FamilyMemberHistory vs. Observation with focus extension.", "Next one."),
+                split("Reverse must reconstruct FamilyMemberHistory vs. Observation with focus extension. Next one."));
+        assertEquals(List.of("Reverse must reconstruct FamilyMemberHistory _vs._ Observation with focus extension."),
+                split("Reverse must reconstruct FamilyMemberHistory _vs._ Observation with focus extension."), "inside formatting");
+        assertEquals(List.of("Rates differ (**e.g.** Observation).", "Next one."),
+                split("Rates differ (**e.g.** Observation). Next one."));
+    }
+
     @Test
     void markersLabelsAndCellSeparatorsAreNotText() throws IOException {
         List<String> texts = Segmenter.of(IkeDialectParser.parse(fixture())).texts();

@@ -14,8 +14,10 @@ import design.knowledge.stamp.adoc.dialect.InlineMarkup.Span;
 import design.knowledge.stamp.adoc.model.LineRange;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -27,9 +29,15 @@ import java.util.Set;
  * {@code .}, {@code ?} or {@code !}, with any closing quote or bracket, then whitespace, then a
  * character that is not a lowercase letter; a period after a known abbreviation or a single
  * capital initial is no boundary. These are the sentence rules of Unicode text segmentation (UAX
- * #29) as the corpus needs them. A boundary is found only in a text run: an inline element is
+ * #29) as the corpus needs them. A boundary is found only between elements: an inline element is
  * atomic, and a footnote's content is split into sentences of its own, listed after the sentence
  * that holds the footnote.
+ *
+ * <p>Markup at an end does not hide it (IKE-Network/ike-issues#1381). An end that formatting
+ * closes, {@code **Lead.** Body}, is an end after the formatting. A footnote, a hidden index term
+ * or an anchor written right after the end belongs to the sentence it follows. An element that
+ * shows nothing, a hidden index term or an anchor, is passed over when the boundary looks at what
+ * starts the next sentence, and belongs to that sentence when a space separates it from the end.
  *
  * <p>Segmentation reads only the text, never where its lines break, so a document and the same
  * document reflowed segment alike: <em>reflow invariance</em>. A sentence's {@link
@@ -41,6 +49,9 @@ public final class Segmenter {
     private static final Set<String> ABBREVIATIONS = Set.of("e.g", "i.e", "etc", "vs", "cf", "dr", "mr", "ms", "mrs", "no",
             "fig", "al", "approx", "ca", "st", "jr", "sr", "inc", "ltd", "co", "p", "pp", "vol", "ed", "eds", "ch", "sec");
     private static final String CLOSERS = ")\"'”’]";
+    /** The elements whose shown text ends a sentence when it ends with one: formatting and quotation. */
+    private static final Set<Element> FORMATTING = Set.of(Element.STRONG, Element.EMPHASIS, Element.MONOSPACE, Element.HIGHLIGHT,
+            Element.PHRASE, Element.SUPERSCRIPT, Element.SUBSCRIPT, Element.QUOTATION);
 
     /**
      * One sentence.
@@ -273,33 +284,32 @@ public final class Segmenter {
         }
     }
 
-    /** The sentence ranges of {@code text[from, to)}, whose spans are given: cut only in text runs, trimmed of whitespace. */
+    /**
+     * The sentence ranges of {@code text[from, to)}, whose spans are given: cut only between
+     * elements, trimmed of whitespace. An end is a terminal mark in a text run, or the terminal mark
+     * the shown text of a formatting element ends with.
+     */
     private static List<int[]> ranges(String text, List<Span> spans, int from, int to) {
+        Map<Integer, Span> starts = new HashMap<>();
+        for (Span span : spans) {
+            starts.put(span.start(), span);
+        }
         List<Integer> cuts = new ArrayList<>();
         for (Span span : spans) {
-            if (!span.isText() || span.end() <= from || span.start() >= to) {
+            if (span.end() <= from || span.start() >= to) {
                 continue;
             }
-            for (int i = Math.max(from, span.start()); i < Math.min(to, span.end()); i++) {
-                char c = text.charAt(i);
-                if (c != '.' && c != '?' && c != '!') {
-                    continue;
+            if (span.isText()) {
+                for (int i = Math.max(from, span.start()); i < Math.min(to, span.end()); i++) {
+                    if (terminal(text.charAt(i))) {
+                        cut(text, starts, i, i + 1, to, cuts);
+                    }
                 }
-                int j = i + 1;
-                while (j < to && CLOSERS.indexOf(text.charAt(j)) >= 0) {
-                    j++;
+            } else if (FORMATTING.contains(span.element()) && span.start() >= from && span.end() <= to) {
+                int end = closingTerminal(text, span);
+                if (end >= 0) {
+                    cut(text, starts, end, span.end(), to, cuts);
                 }
-                if (j >= to || !Character.isWhitespace(text.charAt(j))) {
-                    continue;
-                }
-                int k = j;
-                while (k < to && Character.isWhitespace(text.charAt(k))) {
-                    k++;
-                }
-                if (k >= to || Character.isLowerCase(text.charAt(k)) || (c == '.' && abbreviation(text, i))) {
-                    continue;
-                }
-                cuts.add(k);
             }
         }
         List<int[]> ranges = new ArrayList<>();
@@ -310,6 +320,91 @@ public final class Segmenter {
         }
         add(ranges, text, start, to);
         return ranges;
+    }
+
+    /**
+     * Adds the boundary that follows a terminal mark, if there is one: past any closing quote or
+     * bracket and any footnote, hidden index term or anchor written against the end, there is
+     * whitespace, and the first character after it that shows is not a lowercase letter, and the
+     * mark is not the period of an abbreviation. The boundary is where that whitespace ends, so an
+     * element that shows nothing between the end and the next sentence belongs to the next.
+     *
+     * @param mark  the index of the terminal mark
+     * @param after the index just past the mark and the markup that closes around it
+     */
+    private static void cut(String text, Map<Integer, Span> starts, int mark, int after, int to, List<Integer> cuts) {
+        int j = after;
+        while (j < to) {
+            Span against = starts.get(j);
+            if (against != null && !against.isText()) {
+                if (against.element() != Element.FOOTNOTE && !showsNothing(against)) {
+                    break;
+                }
+                j = against.end();
+            } else if (CLOSERS.indexOf(text.charAt(j)) >= 0) {
+                j++;
+            } else {
+                break;
+            }
+        }
+        if (j >= to || !Character.isWhitespace(text.charAt(j))) {
+            return;
+        }
+        int k = j;
+        while (k < to && Character.isWhitespace(text.charAt(k))) {
+            k++;
+        }
+        int shown = k;
+        while (shown < to) {
+            Span silent = starts.get(shown);
+            if (silent != null && showsNothing(silent)) {
+                shown = silent.end();
+            } else if (Character.isWhitespace(text.charAt(shown))) {
+                shown++;
+            } else {
+                break;
+            }
+        }
+        if (shown >= to || Character.isLowerCase(text.charAt(shown)) || (text.charAt(mark) == '.' && abbreviation(text, mark))) {
+            return;
+        }
+        cuts.add(k);
+    }
+
+    private static boolean terminal(char c) {
+        return c == '.' || c == '?' || c == '!';
+    }
+
+    /** Whether an element shows no text: a hidden index term or an anchor. */
+    private static boolean showsNothing(Span span) {
+        return span.element() == Element.ANCHOR
+                || (span.element() == Element.INDEX_TERM && "no".equals(span.attributes().get("shown")));
+    }
+
+    /**
+     * The terminal mark the shown text of a formatting element ends with, closing quotes and
+     * brackets aside, looking through formatting nested at its end.
+     *
+     * @return the mark's index in the text, or -1 when its text does not end with one
+     */
+    private static int closingTerminal(String text, Span span) {
+        List<Span> children = span.children();
+        for (int c = children.size() - 1; c >= 0; c--) {
+            Span child = children.get(c);
+            if (child.isText()) {
+                for (int i = child.end() - 1; i >= child.start(); i--) {
+                    char ch = text.charAt(i);
+                    if (CLOSERS.indexOf(ch) < 0) {
+                        return terminal(ch) ? i : -1;
+                    }
+                }
+            } else if (FORMATTING.contains(child.element())) {
+                return closingTerminal(text, child);
+            } else if (!showsNothing(child)) {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     private static void add(List<int[]> ranges, String text, int from, int to) {
