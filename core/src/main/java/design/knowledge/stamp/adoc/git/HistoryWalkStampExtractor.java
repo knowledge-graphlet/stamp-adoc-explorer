@@ -29,7 +29,6 @@ import design.knowledge.stamp.adoc.model.StampId;
 import design.knowledge.stamp.adoc.model.StampRecord;
 import design.knowledge.stamp.adoc.model.Status;
 import org.eclipse.jgit.diff.DiffAlgorithm;
-import org.eclipse.jgit.diff.DiffConfig;
 import org.eclipse.jgit.diff.DiffEntry;
 import org.eclipse.jgit.diff.DiffFormatter;
 import org.eclipse.jgit.diff.Edit;
@@ -41,7 +40,6 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.ObjectReader;
 import org.eclipse.jgit.lib.PersonIdent;
 import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.revwalk.FollowFilter;
 import org.eclipse.jgit.revwalk.RevCommit;
 import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.treewalk.CanonicalTreeParser;
@@ -440,9 +438,18 @@ final class HistoryWalkStampExtractor {
 
     // ── 1b. the touches: which commits changed the file, under which name ──────
 
+    /**
+     * The first-parent commits that changed the file, newest first, each with the name the file had
+     * there. The walk compares the file's entry under its current name with the first parent's; where
+     * they differ, the whole-tree diff with rename detection says what the commit did, and a rename or
+     * copy sends the walk on under the earlier name. Where the file was added, its history begins.
+     *
+     * <p>JGit's {@code FollowFilter} is not used: its revision walk decides once, from the path it
+     * starts with, whether to descend into folders, so a file moved up from a subfolder to the top
+     * level was never followed into the folder it came from, and its history began at the move.
+     */
     private List<Touch> collectTouches(ObjectId head, String gitPath, Set<String> ignored) throws IOException {
         List<Touch> touches = new ArrayList<>();
-        DiffConfig diffConfig = repository.getConfig().get(DiffConfig.KEY);
         try (RevWalk walk = new RevWalk(repository);
              ObjectReader reader = repository.newObjectReader();
              DiffFormatter df = new DiffFormatter(DisabledOutputStream.INSTANCE)) {
@@ -450,11 +457,20 @@ final class HistoryWalkStampExtractor {
             df.setDetectRenames(true);
             df.setDiffComparator(RawTextComparator.DEFAULT);
             walk.setFirstParent(true);
-            walk.setTreeFilter(FollowFilter.create(gitPath, diffConfig));
             walk.markStart(walk.parseCommit(head));
             String path = gitPath;                               // the name the file has at the commit being examined
             for (RevCommit commit : walk) {
                 RevCommit parent = commit.getParentCount() > 0 ? walk.parseCommit(commit.getParent(0)) : null;
+                try (TreeWalk at = parent == null
+                        ? TreeWalk.forPath(reader, path, commit.getTree())
+                        : TreeWalk.forPath(reader, path, commit.getTree(), parent.getTree())) {
+                    if (at == null || at.getRawMode(0) == 0) {
+                        break;                                   // the file is not here under this name: nothing older to follow
+                    }
+                    if (parent != null && at.getRawMode(0) == at.getRawMode(1) && at.idEqual(0, 1)) {
+                        continue;                                // unchanged from the first parent
+                    }
+                }
                 List<DiffEntry> entries = parent == null
                         ? df.scan(new EmptyTreeIterator(), new CanonicalTreeParser(null, reader, commit.getTree()))
                         : df.scan(parent.getTree(), commit.getTree());
@@ -468,6 +484,9 @@ final class HistoryWalkStampExtractor {
                 List<Edit> edits = new ArrayList<>(df.toFileHeader(entry).toEditList());
                 RawText text = new RawText(repository.open(entry.getNewId().toObjectId()).getBytes());
                 touches.add(new Touch(commit, path, edits, text, ignored.contains(commit.name())));
+                if (entry.getChangeType() == DiffEntry.ChangeType.ADD) {
+                    break;                                       // the file begins here
+                }
                 if (entry.getChangeType() == DiffEntry.ChangeType.RENAME
                         || entry.getChangeType() == DiffEntry.ChangeType.COPY) {
                     path = entry.getOldPath();                   // older commits know the file by its earlier name

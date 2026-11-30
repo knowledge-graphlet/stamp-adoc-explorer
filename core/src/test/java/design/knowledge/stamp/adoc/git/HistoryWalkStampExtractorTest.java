@@ -416,6 +416,66 @@ class HistoryWalkStampExtractorTest {
     }
 
     @Test
+    void aMoveFromASubfolderUpToTheTopKeepsTheFilesHistory() throws Exception {
+        RevCommit a = commit("drafts/case.adoc", "alice", "One claim.", "Two claims.");
+        RevCommit rita = annotate(AnnotationKind.COMMENT, "rita", "drafts/case.adoc", 1, 1, a, "Before the move.");
+        RevCommit m = move("drafts/case.adoc", "case.adoc", "mover");
+        RevCommit d = commit("case.adoc", "dave", "One claim.", "Two claims.", "Three claims.");
+
+        List<CommitEvent> events = historyOf("case.adoc").events();
+
+        assertEquals(List.of(sha(a), sha(rita), sha(m), sha(d)), events.stream().map(e -> e.commit().sha().substring(0, 7)).toList(),
+                "the commits made before the move, and the comment on them, are the file's history");
+        CommitEvent move = events.get(2);
+        assertEquals("case.adoc", move.pathAtCommit());
+        assertFalse(move.touchesFile(), "moving is not editing: " + move.introduced());
+        assertEquals(List.of(new LineId(a.name(), "drafts/case.adoc", 1), new LineId(a.name(), "drafts/case.adoc", 2),
+                new LineId(d.name(), "case.adoc", 3)), events.get(3).manifest(), "the lines keep the identities they were introduced under");
+        assertEquals(List.of(sha(a), sha(a), sha(d)), attribution("case.adoc"), "moving is not authoring");
+        assertEquals(Set.of(1), lines(stampsOf("case.adoc").stamps().get(id(rita)).commented()), "rita's comment stays on its line");
+    }
+
+    @Test
+    void aFileIsFollowedThroughEveryKindOfMove() throws Exception {
+        RevCommit a = commit("drafts/case.adoc", "alice", "One claim.", "Two claims.");
+        List<RevCommit> moves = List.of(
+                move("drafts/case.adoc", "case.adoc", "mover"),                  // subfolder up to the top
+                move("case.adoc", "the-case.adoc", "mover"),                     // renamed at the top
+                move("the-case.adoc", "topics/the-case.adoc", "mover"),          // top down to a subfolder
+                move("topics/the-case.adoc", "cases/the-case.adoc", "mover"),    // subfolder to subfolder
+                move("cases/the-case.adoc", "cases/case.adoc", "mover"),         // renamed within a subfolder
+                move("cases/case.adoc", "case.adoc", "mover"));                  // and up to the top again
+
+        List<CommitEvent> events = historyOf("case.adoc").events();
+
+        assertEquals(7, events.size(), "the first commit and every move");
+        assertEquals(sha(a), events.get(0).commit().sha().substring(0, 7));
+        assertEquals(List.of("drafts/case.adoc", "case.adoc", "the-case.adoc", "topics/the-case.adoc", "cases/the-case.adoc", "cases/case.adoc",
+                "case.adoc"), events.stream().map(CommitEvent::pathAtCommit).toList());
+        for (int i = 1; i < events.size(); i++) {
+            assertEquals(moves.get(i - 1).name(), events.get(i).commit().sha());
+            assertFalse(events.get(i).touchesFile(), "move " + i + " edits nothing");
+        }
+        assertEquals(List.of(new LineId(a.name(), "drafts/case.adoc", 1), new LineId(a.name(), "drafts/case.adoc", 2)),
+                events.get(events.size() - 1).manifest());
+    }
+
+    @Test
+    void aFileDeletedAndAddedAgainBeginsWhereItWasAdded() throws Exception {
+        commit("doc.adoc", "alice", "Old claim.", "Older claim.");
+        git.rm().addFilepattern("doc.adoc").call();
+        PersonIdent who = ident("remover");
+        git.commit().setAuthor(who).setCommitter(who).setMessage("remover deletes doc.adoc").call();
+        RevCommit c = commit("doc.adoc", "carol", "New claim.");
+
+        List<CommitEvent> events = historyOf("doc.adoc").events();
+
+        assertEquals(List.of(sha(c)), events.stream().map(e -> e.commit().sha().substring(0, 7)).toList(),
+                "the file the deletion ended is another history");
+        assertEquals(List.of(new LineId(c.name(), "doc.adoc", 1)), events.get(0).manifest());
+    }
+
+    @Test
     void ignoredReflowRetextsLinesWithoutNewIdentities() throws Exception {
         RevCommit a = commit("doc.adoc", "alice", "one", "two");
         RevCommit reflow = commit("doc.adoc", "formatter", "  one", "  two", "");
@@ -696,14 +756,14 @@ class HistoryWalkStampExtractorTest {
         return git.commit().setAuthor(who).setCommitter(who).setMessage(author + " edits " + file).call();
     }
 
-    private void move(String from, String to, String author) throws Exception {
+    private RevCommit move(String from, String to, String author) throws Exception {
         Path target = root.resolve(to);
         Files.createDirectories(target.getParent());
         Files.move(root.resolve(from), target);
         git.rm().addFilepattern(from).call();
         git.add().addFilepattern(to).call();
         PersonIdent who = ident(author);
-        git.commit().setAuthor(who).setCommitter(who).setMessage(author + " moves " + from).call();
+        return git.commit().setAuthor(who).setCommitter(who).setMessage(author + " moves " + from).call();
     }
 
     private void setIdentity(String name) throws IOException {
