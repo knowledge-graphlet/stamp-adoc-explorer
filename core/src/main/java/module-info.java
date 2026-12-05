@@ -6,6 +6,9 @@
  */
 module stamp.adoc.core {
     requires dev.ikm.jpms.jgit;
+    // The IKE dialect reader lives in ike-docs' semantic-linebreak-core (IKE-Network/ike-issues#1439);
+    // its users read design.knowledge.stamp.adoc.dialect through this module, as before.
+    requires transitive network.ike.docs.linebreak;
     // StampRecord exposes RoaringBitmap line sets, so consumers read the type through this module.
     requires transitive roaringbitmap;
 
@@ -13,5 +16,4 @@ module stamp.adoc.core {
     exports design.knowledge.stamp.adoc.git;
     exports design.knowledge.stamp.adoc.identity;
     exports design.knowledge.stamp.adoc.cli;
-    exports design.knowledge.stamp.adoc.dialect;
 }

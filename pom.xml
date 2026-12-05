@@ -36,10 +36,18 @@
         <roaringbitmap.version>1.6.9</roaringbitmap.version>
         <slf4j.version>1.7.36</slf4j.version>
         <junit.version>5.11.4</junit.version>
+        <!-- The IKE dialect reader and the rules of semantic line breaks (IKE-Network/ike-issues#1439),
+             a module of ike-docs since 2026-12-04: one copy, which Komet and the Maven tool use too. -->
+        <semantic-linebreak-core.version>148-SNAPSHOT</semantic-linebreak-core.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>network.ike.docs</groupId>
+                <artifactId>semantic-linebreak-core</artifactId>
+                <version>${semantic-linebreak-core.version}</version>
+            </dependency>
             <dependency>
                 <groupId>dev.ikm.jpms</groupId>
                 <artifactId>jgit</artifactId>

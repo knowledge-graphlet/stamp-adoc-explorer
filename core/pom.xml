@@ -20,6 +20,12 @@
     </description>
 
     <dependencies>
+        <!-- The IKE dialect reader (design.knowledge.stamp.adoc.dialect), moved to ike-docs as it was:
+             this module requires it transitively, so its users read the package as before. -->
+        <dependency>
+            <groupId>network.ike.docs</groupId>
+            <artifactId>semantic-linebreak-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>dev.ikm.jpms</groupId>
             <artifactId>jgit</artifactId>
