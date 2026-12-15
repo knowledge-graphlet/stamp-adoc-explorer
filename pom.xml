@@ -37,8 +37,10 @@
         <slf4j.version>1.7.36</slf4j.version>
         <junit.version>5.11.4</junit.version>
         <!-- The IKE dialect reader and the rules of semantic line breaks (IKE-Network/ike-issues#1439),
-             a module of ike-docs since 2026-12-04: one copy, which Komet and the Maven tool use too. -->
-        <semantic-linebreak-core.version>148-SNAPSHOT</semantic-linebreak-core.version>
+             a module of ike-docs since 2026-12-04: one copy, which Komet and the Maven tool use too.
+             A release, never a snapshot: consumers of the deployed POM resolve it from Nexus, and Komet
+             (komet-desktop, komet-stamped-document-plugin) pins the same one. -->
+        <semantic-linebreak-core.version>153</semantic-linebreak-core.version>
     </properties>
 
     <dependencyManagement>
