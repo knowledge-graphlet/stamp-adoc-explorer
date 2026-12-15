@@ -8,3 +8,8 @@ hs_err_pid*.log
 # IKE-Network ike-dev git-init bootstrap markers (see ~/ike-dev/CLAUDE.md)
 _git-init.sh
 _git-init.done
+
+# BEGIN ike-managed
+# IKE local state (never committed)
+.ike/vcs-state
+# END ike-managed
