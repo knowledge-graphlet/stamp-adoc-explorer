@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * topics/dev/x.adoc:14-22@3f2a91c#a1b2c3              a line range
  * k:uuid=&lt;component&gt;[label]@&lt;stamp-uuid&gt;           one component version
  * k:uuid=&lt;stamp-uuid&gt;[label]                         a change set
- * @3f2a91c                                            an earlier annotation commit
+ * &#64;3f2a91c                                            an earlier annotation commit
  * </pre>
  */
 public sealed interface AnnotationTarget permits LineRange, AnnotationTarget.ComponentVersion, AnnotationTarget.ChangeSet, AnnotationTarget.Commit {
