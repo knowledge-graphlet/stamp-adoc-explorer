@@ -3,10 +3,12 @@
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
+    <!-- Maven 4 reactor inference: the parent version is omitted, so the
+         release's version-set leaves no literal SNAPSHOT behind (as in
+         ike-lease). -->
     <parent>
         <groupId>design.knowledge.stamp</groupId>
         <artifactId>stamp-adoc-explorer</artifactId>
-        <version>1.4.0-SNAPSHOT</version>
     </parent>
     <artifactId>stamp-adoc-idea</artifactId>
     <packaging>jar</packaging>
